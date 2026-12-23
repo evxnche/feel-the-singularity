@@ -8,7 +8,7 @@ lines/*.png the narrator's lines, 4x size.
 Red channel is people, green channel is the machine. Needs Chrome for the shaping of
 Arabic, Devanagari and so on.
 """
-import html, json, os, random, subprocess, sys, tempfile
+import html, json, os, random, shutil, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image
 import corpus as C
@@ -53,8 +53,25 @@ def chrome(page, w, h, shot=None, transparent=False):
            "--force-device-scale-factor=1", "--virtual-time-budget=8000", "--force-color-profile=srgb"]
     cmd.append(f"--screenshot={os.path.abspath(shot)}" if shot else "--dump-dom")
     cmd.append("file:///" + src.replace("\\", "/"))
-    r = subprocess.run(cmd, capture_output=True, timeout=110)
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=110)
+    finally:                                                 # leave nothing behind
+        shutil.rmtree(prof, ignore_errors=True); os.remove(src)
     return r.stdout.decode("utf-8", "replace")
+
+
+def picture(page, w, h, dst, boxes):
+    """Chrome sometimes takes the picture before the last lines are in. Every box (x0, x1, y0, y1) holds
+    writing, so look in each one and take the picture again if any is empty."""
+    for _ in range(8):
+        chrome(page, w, h, dst)
+        im = np.asarray(Image.open(dst).convert("RGB")).max(2)
+        inside = [(max(int(x0), 0), min(int(x1), w), max(int(y0), 0), min(int(y1), h)) for x0, x1, y0, y1 in boxes]
+        empty = sum(not (im[y0:y1, x0:x1] > 40).any() for x0, x1, y0, y1 in inside if x1 - x0 > 40 and y1 - y0 > 40)
+        if not empty:
+            return
+        print("Chrome missed", empty, "of", len(boxes), "lines, trying again", flush=True)
+    raise SystemExit("Chrome keeps missing lines of writing in " + dst)
 
 
 # ---------------------------------------------------------------- the long strips
@@ -109,7 +126,7 @@ def build_atlas():
     .in{{display:inline-block}} span{{unicode-bidi:isolate}} i{{display:inline-block;width:52px}}
     </style><body>{''.join(rows)}"""
     dst = os.path.join(OUT, "atlas.png")
-    chrome(page, 8192, 8192, dst)
+    picture(page, 8192, 8192, dst, [(0, 8192, 64 * i, 64 * i + 64) for i in range(128)])
     im = Image.open(dst).convert("RGB")
     a = np.asarray(im)[:, :, :2]
     print("atlas", im.size, "coverage people %.3f machine %.3f" % (a[:, :, 0].mean() / 255, a[:, :, 1].mean() / 255))
@@ -191,10 +208,16 @@ def lay_out(cols, name, W, H):
       document.getElementById('o').textContent=JSON.stringify(out);
     }});</script>"""
     dst = os.path.join(OUT, name + ".png")
-    chrome(page, W, H, dst)
     dom = chrome(page, W, H)
     a = dom.index('id="o"')
     raw = dom[dom.index(">", a) + 1: dom.index("</script>", a)]
+    boxes = []
+    for _, _, _, letters in json.loads(html.unescape(raw))["glyphs"]:
+        for r in {q[3] for q in letters}:
+            on = [q for q in letters if q[3] == r and not q[0]]
+            if on:
+                boxes.append((min(q[1] for q in on), max(q[2] for q in on), r * ROWH, r * ROWH + ROWH))
+    picture(page, W, H, dst, boxes)
     with open(os.path.join(OUT, name + ".json"), "w", encoding="utf-8") as fh:
         fh.write(html.unescape(raw))
     im = np.asarray(Image.open(dst).convert("RGB"))[:, :, :2]
@@ -245,18 +268,19 @@ def build_lines():
         for(let i=0;i<s.length;i++){{const r=document.createRange();r.setStart(tn,i);r.setEnd(tn,i+1);const b=r.getBoundingClientRect();L.push([s[i],b.left,b.right]);}}
         out[d.dataset.n]=L;}}
       document.getElementById('o').textContent=JSON.stringify(out);}});</script>"""
-    # Chrome gets slow past 16k px tall, so take it in slices
-    shot = os.path.join(d, "_all.png")
-    big = np.zeros((H, W), np.uint8)
-    step = 8000
-    for y0 in range(0, H, step):
-        p2 = page.replace("body{margin:0;", f"body{{margin:0;margin-top:0;top:-{y0}px;position:absolute;")
-        chrome(p2, W, min(step, H - y0), shot)
-        im = np.asarray(Image.open(shot).convert("L"))
-        big[y0:y0 + im.shape[0]] = im[:H - y0]
     dom = chrome(page, W, 2000)
     a = dom.index('id="o"')
     pos = json.loads(html.unescape(dom[dom.index(">", a) + 1: dom.index("</script>", a)]))
+    # Chrome gets slow past 16k px tall, so take it in slices of whole lines
+    shot = os.path.join(d, "_all.png")
+    big = np.zeros((H, W), np.uint8)
+    y0 = 0
+    while y0 < H:
+        y1 = max(y + h for _, y, h, _ in rows if y + h <= y0 + 8000)
+        p2 = page.replace("body{margin:0;", f"body{{margin:0;margin-top:0;top:-{y0}px;position:absolute;")
+        picture(p2, W, y1 - y0, shot, [(pos[n][0][1], pos[n][-1][2], y - y0, y + h - y0) for n, y, h, _ in rows if y0 <= y < y1])
+        big[y0:y1] = np.asarray(Image.open(shot).convert("L"))[:y1 - y0]
+        y0 = y1
     for name, y0, h, size in rows:
         chars = pos[name]
         x1 = int(max(c[2] for c in chars)) + 60

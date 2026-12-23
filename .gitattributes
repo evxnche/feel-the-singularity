@@ -1,0 +1,2 @@
+# same line endings everywhere, or join.sh stops working on Windows
+* text=auto eol=lf

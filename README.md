@@ -18,9 +18,9 @@ In the last four seconds before 2:20, 124 words go by, one after another, until 
 
 ## What is true
 
-- The paper: Heinz von Foerster, Patricia M. Mora and Lawrence W. Amiot, "Doomsday: Friday, 13 November, A.D. 2026", *Science* 132, 4 November 1960, pages 1291 to 1295 ([text](https://mozart.bioinfo.rpi.edu/bystrc/courses/biol4961/Doomsday.pdf), [record](https://ui.adsabs.harvard.edu/abs/1960Sci...132.1291V/abstract)). The lights in the flight stand at the height their formula gives, one light for every million people.
+- The paper: Heinz von Foerster, Patricia M. Mora and Lawrence W. Amiot, "Doomsday: Friday, 13 November, A.D. 2026", *Science* 132, 4 November 1960, pages 1291 to 1295 ([text](https://mozart.bioinfo.rpi.edu/bystrc/courses/biol4961/Doomsday.pdf), [record](https://ui.adsabs.harvard.edu/abs/1960Sci...132.1291V/abstract)).
 - 13 November 2026 is a Friday, and 23 December 2026 is forty days later.
-- The point where the lights leave the curve uses real figures: the [US Census Bureau's table](https://www.census.gov/data/tables/time-series/demo/international-programs/historical-est-worldpop.html) up to 1950, and [Our World in Data](https://ourworldindata.org/grapher/population) after that.
+- In the flight there is one light for every million people in each generation, at the height of the real population. The wall of light beyond 1960 climbs exactly as the formula says, and the lights that stay on the ground are what really happened. The real figures come from the [US Census Bureau's table](https://www.census.gov/data/tables/time-series/demo/international-programs/historical-est-worldpop.html) up to 1950, and [Our World in Data](https://ourworldindata.org/grapher/population) after that.
 - The black hole is drawn by following light along its bent paths, for someone falling freely. A person falling into a large one feels nothing at the edge, and near the end sees the outside world squeezed into a thin bright band ([Andrew Hamilton, University of Colorado](https://jila.colorado.edu/~ajsh/bh/singularity.html)).
 
 The person, the room and the conversations written on the disk are made up. The older writing further out on the disk is real: opening lines, telegrams and poems that are long out of copyright, and short phrases.
@@ -38,10 +38,11 @@ The person, the room and the conversations written on the disk are made up. The 
 | `src/lettering.py` | the narration |
 | `src/sound.py`, `src/instruments.py` | the music and the sounds |
 | `src/check_film.py`, `src/check_sound.py`, `src/check_sync.py` | checks for jumps, flashing, frozen parts, loudness, and that the sound lands on the picture |
+| `src/join.sh` | joins parts that were drawn separately, and adds the sound |
 
 ## Making it again
 
-It needs Python 3.11 or later with `numpy`, `scipy`, `pillow`, `moderngl`, `numba`, `soundfile` and `matplotlib`, plus FFmpeg, Google Chrome (to lay out the writing) and a graphics card.
+It needs Python 3.11 or later with `numpy`, `scipy`, `pillow`, `moderngl`, `numba`, `soundfile`, `pyloudnorm` and `matplotlib`, plus FFmpeg, Google Chrome (to lay out the writing) and a graphics card.
 
 1. Put the typefaces listed below in `fonts/`, under the names used in `src/typeset.py`.
 2. Put a copy of [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) in `samples/vsco/`.
@@ -51,9 +52,11 @@ It needs Python 3.11 or later with `numpy`, `scipy`, `pillow`, `moderngl`, `numb
 python typeset.py
 python sound.py sound.wav
 python film.py render film.mkv 0 163.2 --size 3840x2160 --enc final
-ffmpeg -i film.mkv -i sound.wav -c:v copy -c:a aac -b:a 320k film.mp4
+ffmpeg -i film.mkv -i sound.wav -c:v copy -af volume=-0.9dB -c:a aac -b:a 320k film.mp4
 python check_sync.py film.mp4
 ```
+
+The scenes can also be drawn separately, even on different computers, by giving `render` other start and end times. The finished film was made that way. `bash join.sh film.mp4 sound.wav part1.mkv part2.mkv ...` then takes the place of the `ffmpeg` line.
 
 ## Credits
 
