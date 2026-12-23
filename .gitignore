@@ -1,0 +1,10 @@
+__pycache__/
+src/audio/
+# big files that can be made or downloaded again
+atlas/
+fonts/
+samples/
+*.mkv
+*.wav
+# the finished films are attached to the release instead
+*.mp4
