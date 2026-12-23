@@ -164,11 +164,11 @@ vec3 landing(vec3 ro, vec3 rd, bool direct){
   return al * E;
 }
 // one sample of the light coming in through the gap, for a surface point inside
-vec3 gap(vec3 p, vec3 n){
+vec3 gap(vec3 p, vec3 n, float part, float parts){            // the opening is split into parts from floor to top, so the samples spread evenly
   if (uLamp <= 0.0) return vec3(0.0);
-  vec3 e = edge(); float w = length(e.xz), k = rnd(), pr; vec3 q, gn; float A;
+  vec3 e = edge(); float w = length(e.xz), k = (part + rnd()) / parts, h = fract((part + rnd()) / parts + 0.5 / parts), pr; vec3 q, gn; float A;
   float a1 = w * DH, a2 = 0.5 * DW * DW * sin(door), a3 = DW * 0.009, s1 = a1 * 1.0, s2 = a2 * 0.8, s3 = a3 * 3.0, S = s1 + s2 + s3; if (S < 1e-6) return vec3(0.0);
-  if (k * S < s1){ q = mix(vec3(0.0), e, rnd()); q.y = rnd() * DH; gn = normalize(vec3(-e.z, 0.0, e.x) + 1e-9); A = a1; pr = s1 / S; }
+  if (k * S < s1){ q = mix(vec3(0.0), e, rnd()); q.y = (parts > 1.5 ? h : rnd()) * DH; gn = normalize(vec3(-e.z, 0.0, e.x) + 1e-9); A = a1; pr = s1 / S; }
   else if (k * S < s1 + s2){ float a = sqrt(rnd()), b = rnd(); q = vec3(-DW, DH, 0.0) + a * ((1.0 - b) * vec3(DW, 0, 0) + b * (e + vec3(DW, 0, 0))); q.y = DH; gn = vec3(0, 1, 0); A = a2; pr = s2 / S; }
   else { q = mix(vec3(-DW, 0, 0), e, rnd()); q.y = rnd() * 0.009; gn = normalize(vec3(-(e.z), 0.0, e.x + DW)); A = a3; pr = s3 / S; }
   vec3 d = q - p; float d2 = dot(d, d), l = sqrt(d2); d /= l; float c = dot(n, d); if (c <= 0.0) return vec3(0.0);
@@ -205,7 +205,7 @@ void main(){
   door = mix(uDoor, uDoor1, rnd());
   vec2 s = (gl_FragCoord.xy + vec2(rnd(), rnd()) - 0.5) / uRes * 2.0 - 1.0; vec3 d = vec3(s.x * uRes.x / uRes.y * uTan, s.y * uTan, -1.0);
   float a = 6.2831853 * rnd(), r = sqrt(rnd()) * uLens; vec3 le = vec3(r * cos(a), r * sin(a), 0.0);
-  vec3 ro = uEye + uAxes * le, rd = normalize(uAxes * (d * uFocus - le)), thr = vec3(1.0), col = vec3(0.0); bool first = true, gloss = true;
+  vec3 ro = uEye + uAxes * le, rd = normalize(uAxes * (d * uFocus - le)), thr = vec3(1.0), col = vec3(0.0); bool first = true, gloss = true, seen = true;              // seen: this light still comes straight, or by reflection, to the eye
   for (int b = 0; b <= uBounces; b++){
     Hit h = room(ro, rd);
     if (h.id == 9){ if (gloss && uLamp > 0.0) col += thr * landing(ro + rd * h.t, rd, true) * uLamp; break; }
@@ -220,8 +220,8 @@ void main(){
     float ks = h.id == 2 ? 0.55 : (h.id == 5 || h.id == 4 ? 0.35 : (h.id == 12 || h.id == 8 || h.id == 10 || h.id == 7 ? 0.7 : 0.0));     // varnish, paint, glass
     float fr = ks * (0.04 + 0.96 * pow(clamp(1.0 - dot(n, -rd), 0.0, 1.0), 5.0)); float pick = ks > 0.0 ? clamp(fr * 2.0, 0.08, 0.6) : 0.0;
     vec3 np = p + n * 2e-3;
-    if (rnd() < pick){ thr *= fr / pick; vec3 m = reflect(rd, n); float ro_ = h.id == 2 ? 0.10 : (h.id == 12 ? 0.01 : 0.16); rd = normalize(m + ro_ * (vec3(rnd(), rnd(), rnd()) + vec3(rnd(), rnd(), rnd()) - 1.0)); if (dot(rd, n) <= 0.0) rd = m; ro = np; gloss = true; }
-    else { thr *= al * (1.0 - fr) / (1.0 - pick); { vec3 g = gap(p, n) + night(p, n) + clockglow(p, n); float mxx = max(g.x, max(g.y, g.z)), lim = (b == 0 ? 2.5 : 0.22) * max(uLamp, 0.02); g *= min(1.0, lim / max(mxx, 1e-6)); col += thr * g; } rd = cosdir(n); ro = np; gloss = false; }
+    if (rnd() < pick){ thr *= fr / pick; vec3 m = reflect(rd, n); float ro_ = h.id == 2 ? 0.10 : (h.id == 12 ? 0.01 : 0.16); rd = normalize(m + ro_ * (vec3(rnd(), rnd(), rnd()) + vec3(rnd(), rnd(), rnd()) - 1.0)); if (dot(rd, n) <= 0.0) rd = m; ro = np; gloss = seen; }
+    else { thr *= al * (1.0 - fr) / (1.0 - pick); { float N = b == 0 && uLamp > 0.0 ? 4.0 : 1.0, lim = (b == 0 ? 2.5 : 0.11) * max(uLamp, 0.02); vec3 g = vec3(0.0); for (float i = 0.0; i < N; i++){ vec3 c = gap(p, n, i, N); g += c * min(1.0, lim / max(max(c.x, max(c.y, c.z)), 1e-6)) / N; } vec3 c = night(p, n) + clockglow(p, n); g += c * min(1.0, lim / max(max(c.x, max(c.y, c.z)), 1e-6)); col += thr * g; } rd = cosdir(n); ro = np; gloss = seen = false; }
     if (b >= 2){ float q = clamp(max(thr.x, max(thr.y, thr.z)) * 1.4, 0.05, 1.0); if (rnd() > q) break; thr /= q; }
   }
   o = vec4(min(col, vec3(30.0)), 1.0);

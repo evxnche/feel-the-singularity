@@ -4,7 +4,9 @@
     python film.py sheet out.png @1.5,7,9.2        contact sheet of chosen moments
     python film.py frame out.png 36.0              one full frame
     python film.py render out.mkv 0 163.2          a stretch of film
-Options: --size 1920x1080  --q 1.0  --fps 60  --wide 1920 (contact sheets)  --enc x264 or nvenc (needs an nvidia card)
+Options: --size 1920x1080  --q 1.0  --fps 60  --wide 1920 (contact sheets)
+         --enc x264 (near lossless), nvenc (the same on an nvidia card) or final (4k, ready to join and share)
+         --room 1080 (height at which the slow bedroom is drawn before it is enlarged)
 """
 import os, sys, time
 import numpy as np
@@ -14,7 +16,8 @@ from engine import Engine, Writer
 from lettering import Lettering, WARM
 from corpus import PROMPT, HIDDEN
 
-NVENC = "-c:v hevc_nvenc -preset p5 -tune hq -rc constqp -qp 9 -pix_fmt yuv444p -g 60".split()
+ENC = {"x264": None, "nvenc": "-c:v hevc_nvenc -preset p5 -tune hq -rc constqp -qp 9 -pix_fmt yuv444p -g 60".split(),
+       "final": "-c:v libx264 -preset faster -crf 19 -maxrate 100M -bufsize 200M -pix_fmt yuv420p -profile:v high -level 5.2 -g 120 -aq-mode 3 -aq-strength 0.9 -x264-params stitchable=1".split()}
 SHUT = 0.55 / FPS                                    # how long the shutter stays open
 key = lambda t, *kv: float(np.interp(t, kv[0::2], kv[1::2]))
 logkey = lambda t, *kv: float(np.exp(np.interp(t, kv[0::2], np.log(kv[1::2]))))
@@ -27,8 +30,8 @@ def words(t, t0, t1, step=0.105, rise=0.24, out=0.45):
 
 
 class Film:
-    def __init__(s, w=1920, h=1080, q=1.0):
-        s.E = Engine(w, h); s.q = q; s.L = Lettering(s.E); s._wave = s._hole = s._room = None
+    def __init__(s, w=1920, h=1080, q=1.0, room=None):
+        s.E = Engine(w, h); s.q = q; s.room_height = room; s.L = Lettering(s.E); s._wave = s._hole = s._room = None
 
     @property
     def wave(s):
@@ -135,7 +138,7 @@ class Film:
         bob = 0.012 * np.sin(np.pi * 2 * (t - 50.2) / 0.62) * float(ss(50.1, 50.4, t)) * (1 - float(ss(51.4, 51.8, t)))
         eyes = float(ss(58.0, 61.5, t)); ex = mix(1.0, 9.0, eyes ** 1.6) if t >= 58.0 else 1.0
         late = t >= 60.0; tilt = 17.0 * float(ss5(60.9, 65.4, t))
-        E.clear()
+        E.clear(s.room_height)
         R.gather(door(t), door(t + dt), s.n(72 if lamp else 48), lamp=lamp, moon=0.034, clock=1.25 / ex ** 0.86, glow=1.25 * mix(1.0, .8, eyes), stickers=0.036 * mix(0.35, 1.0, eyes),
                  man=(x + bob, z, lean + bob, 1 if t < 57.4 and walk > 0 else 0), reach=float(ss(53.0, 53.9, t)), state=int(late), pitch=tilt, seed=int(round(t * FPS)))
         E.resolve()
@@ -206,10 +209,10 @@ class Film:
 
 
 def main():
-    a = sys.argv[1:]; opt = {"--size": "1920x1080", "--q": "1", "--fps": "60", "--wide": "1920", "--enc": "x264"}
+    a = sys.argv[1:]; opt = {"--size": "1920x1080", "--q": "1", "--fps": "60", "--wide": "1920", "--enc": "x264", "--room": "0"}
     for k in list(opt):
         if k in a: i = a.index(k); opt[k] = a[i + 1]; del a[i:i + 2]
-    w, h = map(int, opt["--size"].split("x")); F = Film(w, h, float(opt["--q"])); what, out = a[0], a[1]
+    w, h = map(int, opt["--size"].split("x")); F = Film(w, h, float(opt["--q"]), int(opt["--room"]) or None); what, out = a[0], a[1]
     if what == "sheet":
         ts = [float(x) for x in a[2][1:].split(",")] if a[2][0] == "@" else list(np.linspace(float(a[2]), float(a[3]), int(a[4])))
         c = 4 if len(ts) > 9 else (3 if len(ts) > 4 else 2); cw = int(opt["--wide"]) // c; ch = cw * 9 // 16; r = -(-len(ts) // c)
@@ -224,7 +227,7 @@ def main():
     elif what == "frame":
         Image.fromarray(F.image(float(a[2]))).save(out)
     elif what == "render":
-        t0, t1, fps = float(a[2]), float(a[3]), float(opt["--fps"]); W = Writer(out, w, h, fps=opt["--fps"], enc=NVENC if opt["--enc"] == "nvenc" else None); n0, n1 = int(round(t0 * fps)), int(round(t1 * fps)); st = time.time()
+        t0, t1, fps = float(a[2]), float(a[3]), float(opt["--fps"]); W = Writer(out, w, h, fps=opt["--fps"], enc=ENC[opt["--enc"]]); n0, n1 = int(round(t0 * fps)), int(round(t1 * fps)); st = time.time()
         for i in range(n0, n1):
             W.add(F.image(i / fps, 0.55 / fps))
             if (i - n0) % 120 == 0: print(f"{i / fps:7.2f}  {(i - n0) / max(time.time() - st, 1e-3):5.1f} frames a second", flush=True)

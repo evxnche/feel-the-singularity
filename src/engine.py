@@ -25,8 +25,7 @@ class Engine:
         self.w, self.h, self.scale = w, h, h / 1080.0
         self.vbo = ctx.buffer(np.array([-1, -1, 3, -1, -1, 3], "f4").tobytes())
         self.box = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], "f4").tobytes())
-        self.acc = ctx.texture((w, h), 4, dtype="f4")
-        self.acc_fbo = ctx.framebuffer([self.acc])
+        self.sizes = {}
         self.hdr = ctx.texture((w, h), 4, dtype="f2")
         self.hdr.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self.hdr.repeat_x = self.hdr.repeat_y = False
@@ -52,7 +51,15 @@ class Engine:
         self.p_copy = self.program("quad.vert", None, """#version 430
             in vec2 v_uv; out vec4 o; uniform sampler2D uTex; uniform float uK;
             void main(){ o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb * uK, 1.0); }""")
-        self.n = 0
+        self.p_grow = self.program("quad.vert", None, """#version 430
+            in vec2 v_uv; out vec4 o; uniform sampler2D uTex; uniform float uK;
+            void main(){ vec2 uv = v_uv * 0.5 + 0.5, n = vec2(textureSize(uTex, 0)), p = uv * n - 0.5, f = fract(p); p = floor(p) + 0.5;
+              vec2 a = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, b = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, d = f * f * f / 6.0, c = 1.0 - a - b - d;
+              vec2 s0 = a + b, s1 = c + d, t0 = (p - 1.0 + b / s0) / n, t1 = (p + 1.0 + d / s1) / n;
+              vec3 soft = (textureLod(uTex, vec2(t0.x, t0.y), 0.0).rgb * s0.x + textureLod(uTex, vec2(t1.x, t0.y), 0.0).rgb * s1.x) * s0.y
+                        + (textureLod(uTex, vec2(t0.x, t1.y), 0.0).rgb * s0.x + textureLod(uTex, vec2(t1.x, t1.y), 0.0).rgb * s1.x) * s1.y;
+              vec3 near = textureLod(uTex, uv, 0.0).rgb; o = vec4(mix(soft, near, 0.5) * uK, 1.0); }""")
+        self.n = 0; self.clear()
 
     # ------------------------------------------------------------ programs
     def program(self, vert, frag, src=None):
@@ -77,7 +84,14 @@ class Engine:
                 prog[k].value = v
 
     # ------------------------------------------------------------ gathering light
-    def clear(self):
+    def clear(self, height=None):
+        """start a new picture. A height below the film's own makes a slow, soft scene cheaper; resolve() enlarges it again"""
+        h = min(height or self.h, self.h)
+        if h not in self.sizes:
+            w = int(round(self.w * h / self.h / 2)) * 2; t = self.ctx.texture((w, h), 4, dtype="f4")
+            t.filter = (moderngl.LINEAR, moderngl.LINEAR); t.repeat_x = t.repeat_y = False
+            self.sizes[h] = (t, self.ctx.framebuffer([t]), w)
+        self.acc, self.acc_fbo, self.aw = self.sizes[h]; self.ah = h
         self.acc_fbo.use(); self.ctx.clear(0, 0, 0, 0); self.n = 0
 
     def gather(self, prog, spp, seed=0, weight=1.0, flush=8, **per):
@@ -86,7 +100,7 @@ class Engine:
         ctx.enable(moderngl.BLEND); ctx.blend_func = (moderngl.ONE, moderngl.ONE)
         for i in range(spp):
             self.set(prog, uJit=(halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5),
-                     uSeed=(i * 0.61803398875 + seed * 0.754877) % 1.0, uRes=(float(self.w), float(self.h)))
+                     uSeed=(i * 0.61803398875 + seed * 0.754877) % 1.0, uRes=(float(self.aw), float(self.ah)))
             if "uPass" in prog:
                 prog["uPass"].value = i + seed * 4096
             self.full(prog, self.acc_fbo)
@@ -96,8 +110,8 @@ class Engine:
         self.n += spp
 
     def resolve(self, gain=1.0):
-        self.acc.use(0); self.set(self.p_copy, uTex=0, uK=gain / max(self.n, 1))
-        self.full(self.p_copy, self.hdr_fbo)
+        p = self.p_copy if self.ah == self.h else self.p_grow
+        self.acc.use(0); self.set(p, uTex=0, uK=gain / max(self.n, 1)); self.full(p, self.hdr_fbo)
 
     def measure(self):
         """brightness of the picture before exposure: mean and a few percentiles"""

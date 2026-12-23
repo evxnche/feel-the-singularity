@@ -7,7 +7,7 @@ vec4 cam(vec3 p){ return mix(uV0 * vec4(p, 1.0), uV1 * vec4(p, 1.0), uMid); }
 void main(){
   int k = gl_VertexID / 2; float side = float((gl_VertexID & 1) * 2 - 1), t = float(k) / 24.0;
   vec4 a = cam(at(t)), b = cam(at(min(t + 0.02, 1.0))), c = cam(at(max(t - 0.02, 0.0))); float S = uRes.y / 1080.0;
-  if (a.z > -6.0 || b.z > -6.0 || c.z > -6.0){ gl_Position = vec4(2.0); v_c = vec3(0.0); v_y = 0.0; return; }
+  if (a.z > -6.0 || b.z > -6.0 || c.z > -6.0){ gl_Position = vec4(uintBitsToFloat(0x7fc00000u)); v_c = vec3(0.0); v_y = 0.0; return; }     // behind the camera: not a number, so the piece is dropped whole
   vec2 p = a.xy / -a.z * uFocal, d = normalize(b.xy / -b.z - c.xy / -c.z + 1e-6), n = vec2(-d.y, d.x); float w = max(1.7 * S, 1.6);
   gl_Position = vec4((p + n * side * w + uJit) / (uRes * 0.5), 0.0, 1.0); v_y = side;
   float born = i_r.x * 0.85, on = smoothstep(born, born + 0.15, uAmt);                       // they switch on one by one

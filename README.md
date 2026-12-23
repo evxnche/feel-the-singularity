@@ -2,7 +2,9 @@
 
 A film of 2 minutes 43 seconds, with sound. Every picture in it is worked out by the code in `src/`, and the same code plays the music, on recordings of real instruments. No video, image or music generator was used.
 
-The finished films are attached to the [latest release](../../releases/latest).
+The finished films are attached to the [latest release](../../releases/latest): one in HD (251 MB) and one in 4K (923 MB), both at 60 frames a second. Watch it in the dark, full screen, with headphones.
+
+It has flickering text and bright light. The flashing was measured and stays far below the broadcast safety limit: at worst 2.8% of the picture, where the limit is 25%.
 
 ## What happens
 
@@ -35,7 +37,7 @@ The person, the room and the conversations written on the disk are made up. The 
 | `src/corpus.py`, `src/typeset.py` | the writing on the disk and the hidden words |
 | `src/lettering.py` | the narration |
 | `src/sound.py`, `src/instruments.py` | the music and the sounds |
-| `src/check_film.py`, `src/check_sound.py` | checks for jumps, flashing, frozen parts and loudness |
+| `src/check_film.py`, `src/check_sound.py`, `src/check_sync.py` | checks for jumps, flashing, frozen parts, loudness, and that the sound lands on the picture |
 
 ## Making it again
 
@@ -43,13 +45,14 @@ It needs Python 3.11 or later with `numpy`, `scipy`, `pillow`, `moderngl`, `numb
 
 1. Put the typefaces listed below in `fonts/`, under the names used in `src/typeset.py`.
 2. Put a copy of [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) in `samples/vsco/`.
-3. Run these from `src/`:
+3. Run these from `src/`. In 4K the drawing takes one to two hours on a small graphics card. Use `--size 1920x1080` for a quicker one.
 
 ```
 python typeset.py
 python sound.py sound.wav
-python film.py render film.mkv 0 163.2 --size 3840x2160
-ffmpeg -i film.mkv -i sound.wav -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -b:a 320k film.mp4
+python film.py render film.mkv 0 163.2 --size 3840x2160 --enc final
+ffmpeg -i film.mkv -i sound.wav -c:v copy -c:a aac -b:a 320k film.mp4
+python check_sync.py film.mp4
 ```
 
 ## Credits
